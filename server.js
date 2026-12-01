@@ -15,12 +15,20 @@ const RELAY_PORT = Number(process.env.RELAY_PORT) || PORT + 1;
 const HOST = '127.0.0.1';
 const APP_URL = `http://${HOST}:${PORT}`;
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const CAPTURES_DIR = path.join(__dirname, 'captures');
-const STATE_DIR = path.join(__dirname, '.state');
+// Where photos, screenshots and state live. Run from source, that's this
+// folder; the Mac app sets it to ~/Library/Application Support/Simulator Tools
+// because an app bundle must not change.
+const DATA_DIR = process.env.SIMTOOLS_DATA_DIR || __dirname;
+const CAPTURES_DIR = path.join(DATA_DIR, 'captures');
+const STATE_DIR = path.join(DATA_DIR, '.state');
 const SHIM_SOURCE = path.join(__dirname, 'shim', 'netshim.c');
-const SHIM_LIB = path.join(__dirname, 'build', 'netshim.dylib');
+// Prebuilt copy shipped inside the Mac app (in a source checkout it's the same file as SHIM_LIB).
+const SHIM_BUNDLED = path.join(__dirname, 'build', 'netshim.dylib');
+// The copy simulators load. It lives in DATA_DIR so its path stays valid
+// even if the app is moved or was started from a read-only location.
+const SHIM_LIB = path.join(DATA_DIR, 'build', 'netshim.dylib');
 // Left behind by the first version, which changed the whole Mac's network.
-const OLD_MAC_STATE_FILE = path.join(__dirname, '.network-state.json');
+const OLD_MAC_STATE_FILE = path.join(DATA_DIR, '.network-state.json');
 const UNDO_MAC_SCRIPT = path.join(__dirname, 'scripts', 'undo-mac-network.sh');
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
@@ -192,28 +200,42 @@ function writeMode(udid, mode) {
 const relay = createRelay({ port: RELAY_PORT, getMode });
 
 let shimBuild = null;
+function newerThanSource(file) {
+  try {
+    return fs.statSync(file).mtimeMs >= fs.statSync(SHIM_SOURCE).mtimeMs;
+  } catch {
+    return false;
+  }
+}
+
+// Makes sure SHIM_LIB is current: copies the prebuilt one shipped with the
+// Mac app, or compiles shim/netshim.c with Xcode's clang.
 function ensureShim() {
-  const upToDate = () => {
-    try {
-      return fs.statSync(SHIM_LIB).mtimeMs >= fs.statSync(SHIM_SOURCE).mtimeMs;
-    } catch {
-      return false;
-    }
-  };
-  if (upToDate()) return Promise.resolve();
+  if (newerThanSource(SHIM_LIB)) return Promise.resolve();
   shimBuild ||= (async () => {
+    // Write beside the target, then rename: apps that already loaded the old
+    // copy keep running on it.
+    const tmp = `${SHIM_LIB}.${process.pid}.tmp`;
     try {
-      const { stdout: sdk } = await run('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-path']);
       fs.mkdirSync(path.dirname(SHIM_LIB), { recursive: true });
-      await run(
-        'xcrun',
-        ['--sdk', 'iphonesimulator', 'clang', '-dynamiclib', '-O2', '-arch', 'arm64', '-arch', 'x86_64',
-          '-mios-simulator-version-min=14.0', '-isysroot', sdk.trim(), '-install_name', '@rpath/netshim.dylib',
-          '-o', SHIM_LIB, SHIM_SOURCE],
-        { timeout: 180_000 },
-      );
+      if (SHIM_BUNDLED !== SHIM_LIB && newerThanSource(SHIM_BUNDLED)) {
+        fs.copyFileSync(SHIM_BUNDLED, tmp);
+        // Don't carry the download's quarantine flag over to the copy apps load.
+        await run('xattr', ['-c', tmp]).catch(() => {});
+      } else {
+        const { stdout: sdk } = await run('xcrun', ['--sdk', 'iphonesimulator', '--show-sdk-path']);
+        await run(
+          'xcrun',
+          ['--sdk', 'iphonesimulator', 'clang', '-dynamiclib', '-O2', '-arch', 'arm64', '-arch', 'x86_64',
+            '-mios-simulator-version-min=14.0', '-isysroot', sdk.trim(), '-install_name', '@rpath/netshim.dylib',
+            '-o', tmp, SHIM_SOURCE],
+          { timeout: 180_000 },
+        );
+      }
+      fs.renameSync(tmp, SHIM_LIB);
     } catch (err) {
-      throw new HttpError(500, `Couldn't build the network helper (is Xcode installed?): ${err.message}`);
+      fs.rmSync(tmp, { force: true });
+      throw new HttpError(500, `Couldn't prepare the network helper (is Xcode installed?): ${err.message}`);
     } finally {
       shimBuild = null;
     }
@@ -500,8 +522,38 @@ server.on('error', (err) => {
   throw err;
 });
 
+// On quit (Ctrl+C, or the Mac app closing), put every simulator this app
+// changed back to normal, so none of them stays offline or slow.
+let shuttingDown = false;
+async function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  const udids = [...simModes.keys()];
+  if (udids.length) console.log('Putting simulators back to normal network…');
+  const restore = Promise.all(
+    udids.map(async (udid) => {
+      writeMode(udid, 'wifi');
+      await disableShim(udid);
+      await simctl('status_bar', udid, 'clear').catch(() => {});
+    }),
+  );
+  await Promise.race([restore, new Promise((resolve) => setTimeout(resolve, 8000))]);
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+// Started by the Mac app: if the app disappears without stopping us (a crash),
+// clean up and exit instead of running on alone.
+if (process.env.SIMTOOLS_EXIT_WITH_PARENT === '1') {
+  const parent = process.ppid;
+  setInterval(() => {
+    if (process.ppid !== parent) shutdown();
+  }, 2000).unref();
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`Simulator Tools is running at ${APP_URL}`);
+  console.log(`Photos and screenshots are saved in ${CAPTURES_DIR}`);
   console.log('Press Ctrl+C to stop.');
   ensureShim().catch((err) => console.error(err.message)); // build the network helper ahead of time
   if (!process.argv.includes('--no-open')) run('open', [APP_URL]).catch(() => {});

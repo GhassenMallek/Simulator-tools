@@ -1,14 +1,24 @@
 # Simulator Tools
 
-A small local web app for controlling the iOS Simulator from your browser. Every action applies only to the simulator selected at the top of the page:
+Camera, network and location controls for the iOS Simulator, as a Mac app or a small local web app. Every action applies only to the simulator selected at the top of the page:
 
 - **Camera:** take a photo with your Mac's camera (or drop in an image or video). It goes straight into the simulator's Photos library, so you can test photo pickers without a real camera. You can also save a screenshot of the simulator.
 - **Network:** switch the simulator between Wi-Fi, 5G, LTE, 3G, weak signal and offline. Apps on that simulator really lose or slow down their connection. Your Mac's internet and other simulators are not affected.
 - **Location:** set the simulator's GPS position by clicking a map, dragging the pin, searching for a place, typing coordinates, or using your current location.
 
-It needs Xcode and Node.js 18 or newer. It has no dependencies to install.
+Website: <https://ghassenmallek.github.io/Simulator-tools/>
 
-## Start it
+## Download the Mac app
+
+Get `Simulator-Tools.dmg` from the [latest release](https://github.com/GhassenMallek/Simulator-tools/releases/latest). It runs on Apple silicon and Intel Macs with macOS 13 or later, and needs Xcode installed.
+
+1. Open the .dmg and drag **Simulator Tools** into Applications.
+2. The first time, macOS says it can't check the app, because it isn't notarized by Apple. Click **Done**, open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. You only do this once. Or run `xattr -dr com.apple.quarantine "/Applications/Simulator Tools.app"`.
+3. The app opens its page in your browser and stays in the Dock: click its icon to reopen the page. Photos and screenshots are saved in `~/Library/Application Support/Simulator Tools/captures` (Dock menu › Show Photos & Screenshots).
+
+## Run from source
+
+Needs Xcode and Node.js 18 or newer. There are no dependencies to install.
 
 ```bash
 git clone https://github.com/GhassenMallek/Simulator-tools.git
@@ -16,7 +26,7 @@ cd Simulator-tools
 npm start
 ```
 
-Your browser opens at <http://127.0.0.1:4747>. Use Chrome or Safari, because the camera and "Use my current location" need browser permission. Pick a simulator at the top. If it isn't running, click **Boot**. Press `Ctrl+C` in the terminal to stop the app.
+Your browser opens at <http://127.0.0.1:4747>. Use Chrome or Safari, because the camera and "Use my current location" need browser permission. Pick a simulator at the top. If it isn't running, click **Boot**. Press `Ctrl+C` in the terminal to stop the app; this also puts every simulator back to normal network.
 
 To use other ports, run `PORT=4848 npm start`. The network relay uses the next port up (4748 by default).
 
@@ -43,12 +53,11 @@ Servers running on your Mac (`localhost`, `127.0.0.1`, for example a dev backend
 | Weak signal  | 240 kbit/s | 200 kbit/s | 400 ms           |
 | Offline      | none       | none       | n/a              |
 
-Click **Reset network** when you're done. It removes the setting from the simulator. Apps that are still open keep working at full speed and are back to completely normal the next time they start. Restarting the simulator also clears everything.
+Click **Reset network** when you're done. It removes the setting from the simulator. Apps that are still open keep working at full speed and are back to completely normal the next time they start. Quitting Simulator Tools resets every simulator it changed, and restarting a simulator also clears everything.
 
 Limits:
 - Web views (WKWebView) and Safari run their networking in separate Apple processes, so they stay online.
 - Apps that check the connection type (`NWPathMonitor`, the connectivity_plus plugin) still see Wi-Fi. They notice "offline" when their requests fail, just as on a phone where Wi-Fi is connected but there's no internet.
-- If you close Simulator Tools while a slow mode is on, apps go back to full speed. Offline mode keeps working without the app running, until you reset it.
 
 ### Leftover from the first version
 
@@ -60,6 +69,23 @@ sudo sh scripts/undo-mac-network.sh
 
 Restarting the Mac also clears it.
 
+## Build the Mac app
+
+```bash
+sh scripts/build-app.sh               # uses the node on this Mac (its chip type only)
+sh scripts/build-app.sh --universal   # downloads Node LTS for Apple silicon and Intel (used for releases)
+```
+
+This creates `dist/Simulator Tools.app` and `dist/Simulator-Tools.dmg`. The app is a small native launcher (`macos/main.swift`) with Node and this project inside. It's signed ad-hoc, not with a Developer ID, which is why macOS asks for "Open Anyway" the first time.
+
+To publish a release, push a version tag. The [Release workflow](.github/workflows/release.yml) builds the universal app on GitHub and attaches the .dmg to a new release:
+
+```bash
+git tag v1.0.1 && git push origin v1.0.1
+```
+
+The website lives in `docs/` and is served by GitHub Pages.
+
 ## Files
 
 - `server.js`: local server that runs `xcrun simctl` commands. It only listens on 127.0.0.1 and only accepts requests from its own page.
@@ -67,5 +93,6 @@ Restarting the Mac also clears it.
 - `shim/netshim.c`: the library loaded into apps of the selected simulator (built into `build/`).
 - `public/`: the web page (`index.html`, `app.js`, `styles.css`). The map uses Leaflet with OpenStreetMap tiles, and place search uses OpenStreetMap Nominatim. Both need internet.
 - `scripts/undo-mac-network.sh`: removes the Mac-wide limit the first version could set.
-- `captures/`: every photo you add and every screenshot you take is saved here.
-- `.state/`: the current network mode of each simulator.
+- `scripts/build-app.sh`, `macos/`: build the Mac app (launcher, Info.plist, icon and the script that draws it).
+- `docs/`: the website.
+- `captures/`, `.state/`: photos and screenshots, and the current network mode of each simulator. Running from source they're in the project folder; the Mac app keeps them in `~/Library/Application Support/Simulator Tools`.
