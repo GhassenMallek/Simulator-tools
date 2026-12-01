@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulator Tools</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><line x1="10" y1="18.5" x2="14" y2="18.5"/></svg>
+      Simulator Tools
+    </div>
+    <div class="device">
+      <label for="device">Simulator</label>
+      <select id="device"></select>
+      <span id="device-state" class="pill"></span>
+      <button id="boot" class="small" hidden>Boot</button>
+      <button id="refresh" class="small ghost" title="Refresh the simulator list" aria-label="Refresh the simulator list">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><polyline points="20 4 20 11 13 11"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Camera -->
+    <section class="card" id="camera-card">
+      <div class="card-head">
+        <h2>Camera</h2>
+        <p>The simulator has no camera. Take a photo with your Mac's camera, or drop in an image or video, and it's added to the simulator's Photos library.</p>
+      </div>
+      <div class="viewfinder">
+        <video id="video" autoplay playsinline muted></video>
+        <div id="video-off" class="video-off">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3l2-3h8l2 3h3v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Camera is off</span>
+        </div>
+        <div id="flash" class="flash"></div>
+      </div>
+      <div class="row">
+        <button id="camera-toggle">Turn on camera</button>
+        <button id="snap" class="primary" disabled>Take photo</button>
+      </div>
+      <div class="row">
+        <label class="button ghost" for="file">Add image or video…</label>
+        <input id="file" type="file" accept="image/*,video/*" multiple hidden>
+        <button id="screenshot" class="ghost">Screenshot the simulator</button>
+      </div>
+      <div id="captures" class="captures" aria-live="polite"></div>
+    </section>
+
+    <!-- Network -->
+    <section class="card" id="network-card">
+      <div class="card-head">
+        <h2>Network</h2>
+        <p>Switch the selected simulator between Wi-Fi, cellular and offline. Only apps on this simulator are affected: your Mac's internet and other simulators stay normal.</p>
+      </div>
+      <div id="old-mac-change" class="banner" hidden>
+        <span>The first version of this tool may have left a network limit on your Mac.</span>
+        <button id="undo-mac" class="small">Remove it</button>
+      </div>
+      <div class="modes" id="modes" role="group" aria-label="Network mode">
+        <button data-mode="wifi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0"/><path d="M5.5 12.5a10 10 0 0 1 13 0"/><path d="M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/></svg>Wi-Fi</button>
+        <button data-mode="5g"><b>5G</b>Cellular</button>
+        <button data-mode="lte"><b>LTE</b>Cellular</button>
+        <button data-mode="3g"><b>3G</b>Cellular</button>
+        <button data-mode="weak"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="16" width="3" height="4" rx="1" class="on"/><rect x="8.5" y="12" width="3" height="8" rx="1"/><rect x="14" y="8" width="3" height="12" rx="1"/><rect x="19.5" y="4" width="1.5" height="16" rx=".75"/></svg>Weak signal</button>
+        <button data-mode="offline"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0"/><path d="M5.5 12.5a10 10 0 0 1 13 0"/><path d="M9 16a5 5 0 0 1 6 0"/><line x1="3" y1="3" x2="21" y2="21"/></svg>Offline</button>
+      </div>
+
+      <div id="net-status" class="net-status"></div>
+
+      <p class="note">
+        The first time you pick a mode, apps that are open on this simulator restart so the setting reaches them. After that, switching is instant, even in the middle of a request. Web views and Safari are not affected.
+      </p>
+      <div class="row">
+        <button id="network-reset" class="ghost">Reset network</button>
+      </div>
+    </section>
+
+    <!-- Location -->
+    <section class="card wide" id="location-card">
+      <div class="card-head with-actions">
+        <div>
+          <h2>Location</h2>
+          <p>Click the map (or drag the pin) to move the simulator there, search for a place, or use where you are now.</p>
+        </div>
+        <form id="search" class="search" role="search">
+          <input id="q" type="search" placeholder="Search a place or address" autocomplete="off" aria-label="Search a place or address">
+          <button type="submit" id="search-btn">Search</button>
+          <ul id="results" class="results" hidden></ul>
+        </form>
+      </div>
+      <div id="map" class="map"></div>
+      <form id="coords" class="coords">
+        <label>Latitude <input id="lat" inputmode="decimal" placeholder="37.334900" required></label>
+        <label>Longitude <input id="lon" inputmode="decimal" placeholder="-122.009020" required></label>
+        <button type="submit" class="primary">Set location</button>
+        <button type="button" id="here">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/><line x1="12" y1="1" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="23"/><line x1="1" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="23" y2="12"/></svg>
+          Use my current location
+        </button>
+        <button type="button" id="loc-clear" class="ghost">Clear simulated location</button>
+      </form>
+      <p id="loc-status" class="loc-status"></p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/app.js"></script>
+</body>
+</html>

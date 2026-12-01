@@ -1,0 +1,12 @@
+{
+  "name": "simulator-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A local web app to control the iOS Simulator: camera photos, network modes and location.",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,12 @@
+# Photos and screenshots taken with the app
+captures/
+
+# Built network helper (rebuilt automatically from shim/netshim.c)
+build/
+
+# Per-simulator network modes and other local state
+.state/
+.network-state.json
+
+node_modules/
+.DS_Store
